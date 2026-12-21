@@ -127,7 +127,7 @@ body:not(.navigating) .navui{display:none!important}
 <section class="card"><div class="legend" id="legend"></div></section>
 <section class="card" id="result" aria-live="polite" hidden></section>
 
-<p class="foot">Dados: © colaboradores do OpenStreetMap, mapa © CARTO. Rotas e atributos das vias vêm do servidor público de demonstração Valhalla (FOSSGIS), e a busca de endereços usa o Photon (dados do OpenStreetMap). O GPS do celular só funciona em página segura (https). Limite de 40 km/h é uma suposição do protótipo; confirme na resolução. Trechos sem limite de velocidade no mapa aparecem como "incertos".</p>
+<p class="foot">Dados: © colaboradores do OpenStreetMap, Rotas e atributos das vias vêm do servidor público de demonstração Valhalla (FOSSGIS), e a busca de endereços usa o Photon (dados do OpenStreetMap). O GPS do celular só funciona em página segura (https). Limite de 40 km/h é uma suposição do protótipo; confirme na resolução. Trechos sem limite de velocidade no mapa aparecem como "incertos".</p>
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -158,14 +158,7 @@ let markers=[];
 
 /* ---------- mapa ---------- */
 const map=L.map("map",{zoomControl:true}).setView([-30.0346,-51.2177],14);
-let tileErrors=0;
-const carto=L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{subdomains:"abcd",maxZoom:20,attribution:"© OpenStreetMap, © CARTO"}).addTo(map);
-carto.on("tileerror",()=>{
-  if(++tileErrors===6){
-    map.removeLayer(carto);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
-  }
-});
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
 const layer=L.layerGroup().addTo(map);
 
 const legendHTML=(small)=>Object.values(TYPES).map(t=>`<div><svg width="${small?24:30}" height="8"><line x1="0" y1="4" x2="${small?24:30}" y2="4" stroke="${t.color}" stroke-width="5" ${t.dash?`stroke-dasharray="${t.dash}"`:""}/></svg>${small?t.short:t.label}</div>`).join("");
