@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rota Autopropelido - Porto Alegre (protótipo)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1c1c1a;--mute:#6b6a64;--line:#e3e1da;--accent:#185FA5;--warn:#FFF4DC;--warnink:#6b4300}
+@media(prefers-color-scheme:dark){:root{--bg:#161614;--card:#222220;--ink:#efede6;--mute:#a3a198;--line:#37352f;--accent:#6FB1F0;--warn:#3a2f12;--warnink:#f2d9a0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:560px;margin:0 auto;padding:14px 14px 40px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:20px;margin:0;font-weight:650}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tag{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--warn);color:var(--warnink)}
+.notice,.warnbox{background:var(--warn);color:var(--warnink);border-radius:12px;padding:12px 14px;font-size:14px}
+.notice p{margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+button{font:inherit;color:inherit;cursor:pointer}
+.notice button{background:var(--warnink);color:var(--warn);border:0;border-radius:8px;padding:8px 14px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg button,.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:9px;font-size:14px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.chk{display:flex;gap:10px;margin-top:12px;font-size:14px;cursor:pointer;align-items:flex-start}
+.chk input{margin-top:3px;width:18px;height:18px;flex:none}
+.hint{display:block;color:var(--mute);font-size:12.5px}
+#map{height:420px;border-radius:14px;border:1px solid var(--line)}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;font-size:13px}
+.legend div{display:flex;align-items:center;gap:8px}
+.big{font-size:26px;font-weight:650}
+.sub{color:var(--mute);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.chip{display:flex;align-items:center;gap:6px;font-size:13px;border:1px solid var(--line);border-radius:99px;padding:3px 10px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.err{color:#D43D3C}
+.foot{font-size:12.5px;color:var(--mute)}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+.mapbox{position:relative}
+#navbar{position:absolute;top:8px;left:8px;right:8px;z-index:1000;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.navmain{font-size:17px;font-weight:650}
+.navsub{font-size:13px;color:var(--mute);margin-top:2px}
+.navbtns{display:flex;gap:8px;margin-top:8px}
+.navbtns .btn{padding:7px 12px}
+body.navigating #map{height:68vh}
+.rel{position:relative;display:block}
+.rel input{width:100%}
+.sug{position:absolute;left:0;right:0;top:100%;z-index:2000;background:var(--card);border:1px solid var(--line);border-radius:8px;margin:2px 0 0;padding:0;list-style:none;max-height:240px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.sug button{width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px;font-size:14px;color:var(--ink)}
+label.f input{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0}
+.btn.go{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><h1>Rota Autopropelido · POA</h1><span class="tag">protótipo</span></div>
+
+<div class="notice" id="notice">
+  <p><strong>Antes de usar:</strong> as rotas seguem a regra nacional (Resolução 996/2023 do Contran), mas Porto Alegre pode ter regras mais restritivas. Isto é uma sugestão de rota, não uma garantia de que o trecho é permitido. Obedeça sempre a sinalização.</p>
+  <button id="ack" type="button">Entendi</button>
+</div>
+
+<section class="card">
+  <div class="seg" role="group" aria-label="Tipo de rota">
+    <button type="button" id="m-safe" aria-pressed="true">Mais segura</button>
+    <button type="button" id="m-short" aria-pressed="false">Mais curta</button>
+  </div>
+  <label class="chk"><input type="checkbox" id="restrict"><span>Considerar que a cidade restringe parques e calçadas<span class="hint">Trechos de calçada, parque e passagem de pedestres são evitados.</span></span></label>
+  <form id="addr" style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+    <label class="f">Saída<span class="rel"><input id="addr-a" type="text" placeholder="Ex.: Av. João Pessoa, 100" autocomplete="off"><ul class="sug" id="sug-a" hidden></ul></span></label>
+    <label class="f">Chegada<span class="rel"><input id="addr-b" type="text" placeholder="Ex.: Rua dos Andradas, 1234" autocomplete="off"><ul class="sug" id="sug-b" hidden></ul></span></label>
+    <button class="btn" type="button" id="myloc">Usar minha localização como saída</button>
+    <button class="btn go" type="submit">Calcular rota</button>
+  </form>
+  <p class="sub" id="status" style="margin:12px 0 0">Toque no mapa para marcar a origem (A) e depois o destino (B).</p>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button class="btn" id="example" type="button">Exemplo: Redenção → Gasômetro</button>
+    <button class="btn" id="clear" type="button">Limpar</button>
+  </div>
+</section>
+
+<div class="mapbox"><div id="map" role="application" aria-label="Mapa de Porto Alegre"></div><div id="navbar" hidden></div></div>
+
+<section class="card"><div class="legend" id="legend"></div></section>
+<section class="card" id="result" aria-live="polite" hidden></section>
+
+<p class="foot">Dados: © colaboradores do OpenStreetMap. Rotas e atributos das vias vêm do servidor público de demonstração Valhalla (FOSSGIS), e a busca de endereços usa o Photon (dados do OpenStreetMap). O GPS do celular só funciona em página segura (https). Limite de 40 km/h é uma suposição do protótipo; confirme na resolução. Trechos sem limite de velocidade no mapa aparecem como "incertos".</p>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+const SERVER="https://valhalla1.openstreetmap.de";
+const MAX_KMH=40;
+const AVG_KMH=25, MAX_DEVICE=32;
+const TYPES={
+  cycle:{label:"Ciclovia ou ciclofaixa",color:"#1D9E75",dash:null},
+  slow:{label:"Via até "+MAX_KMH+" km/h",color:"#378ADD",dash:null},
+  unknown:{label:"Limite não cadastrado",color:"#D98A12",dash:"2 6"},
+  local:{label:"Parque, calçada ou passagem",color:"#7F77DD",dash:"10 5 2 5"},
+  fast:{label:"Via acima de "+MAX_KMH+" km/h",color:"#D43D3C",dash:"8 6"}
+};
+const $=id=>document.getElementById(id);
+if(typeof L==="undefined"){
+  $("map").innerHTML='<p style="padding:16px" class="err">O mapa não carregou. Esta tela de pré-visualização bloqueia sites externos. Baixe o arquivo e abra direto no navegador (Chrome, Safari ou Firefox), com internet.</p>';
+  $("status").innerHTML='<span class="err">Abra o arquivo direto no navegador para usar o mapa e a busca de endereços.</span>';
+  return;
+}
+let state={mode:"safe",restrict:false,a:null,b:null};
+const map=L.map("map",{zoomControl:true}).setView([-30.0346,-51.2177],14);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);
+let markers=[],layer=L.layerGroup().addTo(map);
+
+$("legend").innerHTML=Object.values(TYPES).map(t=>`<div><svg width="30" height="8"><line x1="0" y1="4" x2="30" y2="4" stroke="${t.color}" stroke-width="5" ${t.dash?`stroke-dasharray="${t.dash}"`:""}/></svg>${t.label}</div>`).join("");
+
+let curPts=null,curMans=[],curRoute=null,nav=null,lastPos=null,wake=null;
+function decode(str){let i=0,lat=0,lng=0,out=[];while(i<str.length){let b,s=0,r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5}while(b>=32);lat+=(r&1)?~(r>>1):(r>>1);s=0;r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5}while(b>=32);lng+=(r&1)?~(r>>1):(r>>1);out.push([lat/1e6,lng/1e6])}return out}
+
+async function post(path,body){
+  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),25000);
+  try{
+    const r=await fetch(SERVER+path,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify(body),signal:ctl.signal});
+    if(!r.ok){let m="";try{m=(await r.json()).error||""}catch(e){}throw new Error("servidor de rotas "+r.status+(m?": "+m:""))}
+    return await r.json();
+  }finally{clearTimeout(t)}
+}
+function classify(e){
+  const use=e.use||"",rc=e.road_class||"",sl=e.speed_limit||0;
+  if(use==="cycleway"||use==="mountain_bike")return"cycle";
+  if(["footway","sidewalk","pedestrian","path","pedestrian_crossing","steps","track","bridleway","elevator","escalator"].includes(use))return"local";
+  if(sl>MAX_KMH)return"fast";
+  if(sl>0)return"slow";
+  if(rc==="motorway"||rc==="trunk")return"fast";
+  return"unknown";
+}
+async function computeRoute(){
+  const locs=[{lat:state.a.lat,lon:state.a.lng},{lat:state.b.lat,lon:state.b.lng}];
+  const use_roads=state.mode==="safe"?0.1:0.5;
+  const exclude=[];let edges=null,shape=null,tries=0,noAttrs=false;
+  while(tries<5){
+    tries++;
+    const body={locations:locs,costing:"bicycle",
+      costing_options:{bicycle:{bicycle_type:"Hybrid",use_roads,use_hills:0.3,cycling_speed:25}},directions_options:{language:"pt-BR",units:"kilometers"}};
+    if(exclude.length)body.exclude_locations=exclude;
+    const rt=await post("/route",body);
+    const pts=decode(rt.trip.legs[0].shape);
+    curPts=pts;curMans=rt.trip.legs[0].maneuvers||[];
+    try{
+      const ta=await post("/trace_attributes",{
+        shape:pts.map(p=>({lat:p[0],lon:p[1]})),costing:"bicycle",shape_match:"edge_walk",
+        filters:{attributes:["edge.speed_limit","edge.use","edge.road_class","edge.names","edge.length","edge.begin_shape_index","edge.end_shape_index"],action:"include"}});
+      shape=decode(ta.shape);
+      edges=ta.edges.map(e=>Object.assign({},e,{type:classify(e)}));
+    }catch(err){
+      console.error(err);
+      shape=pts;noAttrs=true;
+      edges=[{type:"unknown",names:["trajeto sem classificação"],length:rt.trip.summary.length,begin_shape_index:0,end_shape_index:pts.length-1}];
+    }
+    const bad=edges.filter(e=>e.type==="fast"||(state.restrict&&e.type==="local"));
+    if(!bad.length)break;
+    bad.forEach(e=>{const mid=shape[Math.floor((e.begin_shape_index+e.end_shape_index)/2)];exclude.push({lat:mid[0],lon:mid[1]})});
+    $("status").textContent="Evitando trechos não permitidos (tentativa "+tries+")...";
+  }
+  return {edges,shape,noAttrs,pts:curPts,mans:curMans};
+}
+const fmtKm=km=>km<1?Math.round(km*1000)+" m":km.toFixed(1).replace(".",",")+" km";
+function show(res){
+  layer.clearLayers();
+  curRoute=res.pts&&res.pts.length?{pts:res.pts,mans:res.mans||[],cum:cumDist(res.pts)}:null;
+  const by={},unc=new Set();let total=0,fastLeft=false;
+  res.edges.forEach(e=>{
+    const t=TYPES[e.type];
+    const pts=res.shape.slice(e.begin_shape_index,e.end_shape_index+1);
+    L.polyline(pts,{color:"#fff",weight:9,opacity:.9}).addTo(layer);
+    L.polyline(pts,{color:t.color,weight:5,dashArray:t.dash,opacity:1}).addTo(layer);
+    by[e.type]=(by[e.type]||0)+e.length;total+=e.length;
+    const nm=(e.names&&e.names[0])||"via sem nome";
+    if(e.type==="unknown"||e.type==="local")unc.add(nm);
+    if(e.type==="fast")fastLeft=true;
+  });
+  if(!nav)map.fitBounds(L.polyline(res.shape).getBounds(),{padding:[30,30]});
+  const mins=Math.max(1,Math.round(total/AVG_KMH*60));
+  const chips=Object.keys(by).map(k=>`<span class="chip"><span class="dot" style="background:${TYPES[k].color}"></span>${TYPES[k].label}: ${fmtKm(by[k])}</span>`).join("");
+  let warn;
+  if(res.noAttrs)warn='<div class="warnbox"><strong>Atenção:</strong> não consegui ler o limite de velocidade e o tipo das vias desta rota. Ela NÃO foi checada contra as regras; confira a sinalização.</div>';
+  else if(fastLeft)warn='<div class="warnbox"><strong>Atenção:</strong> não foi possível evitar todas as vias acima do limite. Considere outro caminho ou outro meio.</div>';
+  else if(unc.size)warn=`<div class="warnbox"><strong>Atenção:</strong> há trechos com regra incerta (${[...unc].slice(0,6).join(", ")}). Confira a sinalização e a regra de Porto Alegre antes de seguir.</div>`;
+  else warn='<div class="warnbox">Todos os trechos seguem a regra nacional. Ainda assim, a cidade pode ter restrições locais.</div>';
+  $("result").hidden=false;
+  $("result").innerHTML=`<div><span class="big">${mins} min</span> <span class="sub">· ${fmtKm(total)}</span></div><div class="sub">Tempo estimado com média de ${AVG_KMH} km/h (máximo do equipamento: ${MAX_DEVICE} km/h).</div><div class="chips">${chips}</div>${warn}<button class="btn go" id="start-nav" type="button" style="margin-top:12px;width:100%">Iniciar navegação com GPS</button>`;
+  $("status").textContent="Rota pronta. Toque no mapa para mudar os pontos.";
+  if(nav)renderNavbar();
+}
+async function go(){
+  if(!state.a||!state.b)return;
+  $("status").textContent="Calculando rota...";
+  try{show(await computeRoute())}
+  catch(err){
+    $("status").innerHTML='<span class="err">Não foi possível calcular a rota ('+err.message+'). O servidor público de demonstração pode estar fora do ar ou bloqueado na sua rede.</span>';
+  }
+}
+const refs={};
+function placeMarker(k,latlng){
+  state[k]=latlng;
+  if(refs[k])refs[k].remove();
+  const m=L.marker(latlng,{icon:L.divIcon({className:"",html:`<div style="background:#185FA5;color:#fff;width:26px;height:26px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font:700 13px system-ui">${k==="a"?"A":"B"}</div>`,iconSize:[26,26],iconAnchor:[13,13]})}).addTo(map);
+  markers.push(m);refs[k]=m;
+}
+const picks={a:null,b:null};
+async function photon(q,limit){
+  const url="https://photon.komoot.io/api/?limit="+limit+"&lat=-30.0346&lon=-51.2177&bbox=-51.30,-30.27,-51.05,-29.93&q="+encodeURIComponent(q);
+  const r=await fetch(url);
+  if(!r.ok)throw new Error("busca de endereços "+r.status);
+  const j=await r.json();
+  return (j.features||[]).map(f=>{
+    const p=f.properties||{};
+    const street=p.street||p.name||"";
+    const place=(p.name&&p.street&&p.name!==p.street)?p.name+" - ":"";
+    const num=p.housenumber?", "+p.housenumber:"";
+    const area=p.district||p.suburb||"";
+    const label=(place+street+num+(area?" - "+area:"")+(p.city?", "+p.city:"")).trim();
+    return {label,latlng:L.latLng(f.geometry.coordinates[1],f.geometry.coordinates[0])};
+  });
+}
+async function geocode(q){const r=await photon(q.trim(),1);return r.length?r[0].latlng:null}
+async function resolvePoint(k,q){
+  const p=picks[k];
+  if(p&&p.label===q)return p.latlng;
+  return geocode(q);
+}
+function attachSuggest(k){
+  const inp=$("addr-"+k),ul=$("sug-"+k);let n=0,timer=null;
+  inp.addEventListener("input",()=>{
+    picks[k]=null;clearTimeout(timer);
+    const q=inp.value.trim();
+    if(q.length<3){ul.hidden=true;return}
+    timer=setTimeout(async()=>{
+      const my=++n;
+      try{
+        const res=await photon(q,8);
+        if(my!==n)return;
+        const seen=new Set();
+        const list=res.filter(x=>x.label&&!seen.has(x.label)&&seen.add(x.label));
+        ul.innerHTML="";
+        list.forEach(x=>{
+          const li=document.createElement("li"),b=document.createElement("button");
+          b.type="button";b.textContent=x.label;
+          b.addEventListener("mousedown",e=>e.preventDefault());
+          b.addEventListener("click",()=>{inp.value=x.label;picks[k]=x;ul.hidden=true});
+          li.appendChild(b);ul.appendChild(li);
+        });
+        ul.hidden=!list.length;
+      }catch(e){ul.hidden=true}
+    },350);
+  });
+  inp.addEventListener("blur",()=>setTimeout(()=>{ul.hidden=true},200));
+}
+attachSuggest("a");attachSuggest("b");
+$("addr").addEventListener("submit",async ev=>{
+  ev.preventDefault();
+  const qa=$("addr-a").value,qb=$("addr-b").value;
+  if(!qa.trim()||!qb.trim()){$("status").innerHTML='<span class="err">Preencha a saída e a chegada.</span>';return}
+  clearAll();
+  $("status").textContent="Buscando endereços...";
+  try{
+    const [pa,pb]=await Promise.all([resolvePoint("a",qa),resolvePoint("b",qb)]);
+    if(!pa||!pb){
+      $("status").innerHTML='<span class="err">Não encontrei '+(!pa&&!pb?"os dois endereços":!pa?"o endereço de saída":"o endereço de chegada")+' em Porto Alegre. Tente incluir rua e número, ou o bairro.</span>';
+      return;
+    }
+    placeMarker("a",pa);placeMarker("b",pb);
+    map.fitBounds(L.latLngBounds([pa,pb]),{padding:[40,40]});
+    go();
+  }catch(err){
+    $("status").innerHTML='<span class="err">Não foi possível buscar os endereços ('+err.message+'). Se aparecer "Failed to fetch", a pré-visualização está bloqueando a internet: abra o arquivo direto no navegador.</span>';
+  }
+});
+function setPoint(latlng){
+  if(state.a&&state.b){clearAll()}
+  const k=state.a?"b":"a";
+  placeMarker(k,latlng);
+  if(k==="a")$("status").textContent="Agora toque no mapa para marcar o destino (B).";
+  else go();
+}
+function clearAll(){
+  if(nav)stopNav();
+  state.a=state.b=null;markers.forEach(m=>m.remove());markers=[];layer.clearLayers();
+  $("result").hidden=true;$("status").textContent="Toque no mapa para marcar a origem (A) e depois o destino (B).";
+}
+
+function hav(a,b){const R=6371000,t=Math.PI/180,dl=(b[0]-a[0])*t,dn=(b[1]-a[1])*t;
+  const x=Math.sin(dl/2)**2+Math.cos(a[0]*t)*Math.cos(b[0]*t)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function cumDist(pts){const c=[0];for(let i=1;i<pts.length;i++)c.push(c[i-1]+hav(pts[i-1],pts[i]));return c}
+function fmtM(m){return m>=1000?(m/1000).toFixed(1).replace(".",",")+" km":Math.max(10,Math.round(m/10)*10)+" m"}
+function renderNavbar(){
+  const bar=$("navbar");
+  if(!nav){bar.hidden=true;return}
+  bar.hidden=false;
+  let html="";
+  if(!lastPos)html='<div class="navmain">Buscando sinal de GPS...</div>';
+  else if(!curRoute)html='<div class="navmain">Sem rota calculada.</div>';
+  else{
+    const {pts,mans,cum}=curRoute;
+    let bi=0,bd=Infinity;
+    for(let i=0;i<pts.length;i++){const d=hav(lastPos,pts[i]);if(d<bd){bd=d;bi=i}}
+    const remain=cum[cum.length-1]-cum[bi];
+    const mins=Math.max(1,Math.round(remain/1000/AVG_KMH*60));
+    if(remain<30)html='<div class="navmain">Você chegou ao destino.</div>';
+    else if(bd>60)html='<div class="navmain err">Você saiu da rota.</div><div class="navbtns"><button class="btn go" id="reroute" type="button">Recalcular a partir daqui</button></div>';
+    else{
+      const nx=mans.find(m=>m.begin_shape_index>bi);
+      const txt=nx&&nx.instruction?nx.instruction:"Siga em frente";
+      const dist=nx?cum[nx.begin_shape_index]-cum[bi]:remain;
+      html=`<div class="navmain">${txt}</div><div class="navsub">em ${fmtM(dist)} · faltam ${fmtM(remain)} · cerca de ${mins} min</div>`;
+    }
+  }
+  html+=`<div class="navbtns">${nav.follow?"":'<button class="btn" id="recenter" type="button">Recentrar</button>'}<button class="btn" id="stop-nav" type="button">Parar</button></div>`;
+  bar.innerHTML=html;
+}
+function navUpdate(pos){
+  if(!nav)return;
+  const ll=[pos.coords.latitude,pos.coords.longitude];lastPos=ll;
+  if(!nav.marker){
+    nav.marker=L.marker(ll,{icon:L.divIcon({className:"",html:'<div style="width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px rgba(26,115,232,.45)"></div>',iconSize:[20,20],iconAnchor:[10,10]}),zIndexOffset:1000}).addTo(map);
+    nav.circle=L.circle(ll,{radius:pos.coords.accuracy,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(map);
+  }else{nav.marker.setLatLng(ll);nav.circle.setLatLng(ll);nav.circle.setRadius(pos.coords.accuracy)}
+  if(nav.follow){map.setView(ll,nav.first?18:map.getZoom(),{animate:true});nav.first=false}
+  renderNavbar();
+}
+function navError(err){
+  if(err.code===1){
+    stopNav();
+    $("status").innerHTML='<span class="err">Permissão de localização negada. Libere o GPS para este site nas configurações do navegador e tente de novo.</span>';
+  }else if(nav)renderNavbar();
+}
+function startNav(){
+  if(nav||!curRoute)return;
+  if(!navigator.geolocation||!window.isSecureContext){
+    $("status").innerHTML='<span class="err">O GPS só funciona em página segura (https) e em navegador com localização.</span>';return;
+  }
+  nav={follow:true,first:true,marker:null,circle:null,id:null};
+  document.body.classList.add("navigating");
+  map.invalidateSize();renderNavbar();
+  $("map").scrollIntoView({behavior:"smooth",block:"start"});
+  nav.id=navigator.geolocation.watchPosition(navUpdate,navError,{enableHighAccuracy:true,maximumAge:2000,timeout:30000});
+  try{if(navigator.wakeLock)navigator.wakeLock.request("screen").then(w=>{wake=w}).catch(()=>{})}catch(e){}
+}
+function stopNav(){
+  if(!nav)return;
+  navigator.geolocation.clearWatch(nav.id);
+  if(nav.marker)nav.marker.remove();
+  if(nav.circle)nav.circle.remove();
+  nav=null;lastPos=null;
+  try{if(wake){wake.release();wake=null}}catch(e){}
+  document.body.classList.remove("navigating");
+  map.invalidateSize();renderNavbar();
+}
+function reroute(){
+  if(!lastPos||!state.b)return;
+  placeMarker("a",L.latLng(lastPos[0],lastPos[1]));
+  go();
+}
+function useMyLocation(){
+  if(!navigator.geolocation||!window.isSecureContext){
+    $("status").innerHTML='<span class="err">O GPS só funciona em página segura (https) e em navegador com localização.</span>';return;
+  }
+  $("status").textContent="Pegando sua localização...";
+  navigator.geolocation.getCurrentPosition(p=>{
+    const ll=L.latLng(p.coords.latitude,p.coords.longitude);
+    picks.a={label:"Minha localização",latlng:ll};
+    $("addr-a").value="Minha localização";
+    placeMarker("a",ll);map.setView(ll,16);
+    $("status").textContent="Saída definida. Preencha a chegada e toque em Calcular rota.";
+  },err=>{
+    $("status").innerHTML='<span class="err">'+(err.code===1?"Permissão de localização negada. Libere o GPS para este site nas configurações do navegador.":"Não consegui obter sua localização.")+'</span>';
+  },{enableHighAccuracy:true,timeout:15000});
+}
+$("result").addEventListener("click",e=>{if(e.target.id==="start-nav")startNav()});
+$("navbar").addEventListener("click",e=>{
+  const id=e.target.id;
+  if(id==="stop-nav")stopNav();
+  else if(id==="reroute")reroute();
+  else if(id==="recenter"&&nav){nav.follow=true;if(lastPos)map.setView(lastPos,Math.max(map.getZoom(),17));renderNavbar()}
+});
+$("myloc").addEventListener("click",useMyLocation);
+map.on("dragstart",()=>{if(nav&&nav.follow){nav.follow=false;renderNavbar()}});
+map.on("click",e=>setPoint(e.latlng));
+$("clear").addEventListener("click",clearAll);
+$("example").addEventListener("click",()=>{clearAll();setPoint(L.latLng(-30.0369,-51.2155));setPoint(L.latLng(-30.0337,-51.2335))});
+$("m-safe").addEventListener("click",()=>{state.mode="safe";$("m-safe").setAttribute("aria-pressed","true");$("m-short").setAttribute("aria-pressed","false");go()});
+$("m-short").addEventListener("click",()=>{state.mode="short";$("m-short").setAttribute("aria-pressed","true");$("m-safe").setAttribute("aria-pressed","false");go()});
+$("restrict").addEventListener("change",e=>{state.restrict=e.target.checked;go()});
+$("ack").addEventListener("click",()=>{$("notice").hidden=true});
+})();
+</script>
+</body>
+</html>
