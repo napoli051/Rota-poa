@@ -52,7 +52,7 @@ label.f input{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);
 .leaflet-marker-icon .me{transform:rotate(var(--nb,0deg))}
 /* modo navegação (tela cheia, estilo Google Maps) */
 body.navigating .mapbox{position:fixed;inset:0;z-index:3000;border-radius:0;border:0}
-body.navigating #maprot{position:absolute;width:165vmax;height:165vmax;left:calc(50% - 82.5vmax);top:calc(68% - 82.5vmax)}
+body.navigating #maprot{position:absolute;width:165vmax;height:165vmax;left:calc(50% - 82.5vmax);top:calc(72% - 82.5vmax)}
 body.navigating .leaflet-control-container{display:none}
 body:not(.navigating) .navui{display:none!important}
 [hidden]{display:none!important}
@@ -67,6 +67,8 @@ body:not(.navigating) .navui{display:none!important}
 #navlegend button{background:none;border:0;color:#222;font-size:13px;font-weight:650;padding:2px 0}
 #lg-l{margin-top:6px;display:flex;flex-direction:column;gap:5px}
 #lg-l div{display:flex;align-items:center;gap:7px}
+.fog{position:absolute;left:0;right:0;top:0;height:40%;z-index:1050;pointer-events:none;background:linear-gradient(#e8eaed 15%,rgba(232,234,237,0))}
+body:not(.tilt3d) .fog{display:none!important}
 .navside{position:absolute;right:10px;bottom:calc(112px + env(safe-area-inset-bottom));z-index:1100;display:flex;flex-direction:column;gap:8px}
 .rb{width:44px;height:44px;border-radius:50%;background:#fff;color:#222;border:0;box-shadow:0 2px 10px rgba(0,0,0,.3);font-size:19px;display:flex;align-items:center;justify-content:center;padding:0}
 .rb.rep{font-size:18px}
@@ -103,6 +105,9 @@ body:not(.navigating) .navui{display:none!important}
     <button type="button" id="m-short" aria-pressed="false">Mais curta</button>
   </div>
   <label class="chk"><input type="checkbox" id="restrict"><span>Considerar que a cidade restringe parques e calçadas<span class="hint">Trechos de calçada, parque e passagem de pedestres são evitados.</span></span></label>
+  <label class="f" style="margin-top:12px">Limite de velocidade da "rua normal" (km/h)<input id="limit" type="number" min="20" max="80" step="10" inputmode="numeric"></label>
+  <span class="hint">Ajuste conforme a regra do Contran e da prefeitura. Fica salvo neste aparelho.</span>
+  <button class="btn" id="clear-reports" type="button" style="margin-top:10px" hidden>Limpar pontos reportados</button>
   <p class="sub" id="status" style="margin:12px 0 0">Toque no mapa para marcar a chegada, ou digite o endereço.</p>
   <div style="display:flex;gap:8px;margin-top:10px">
     <button class="btn" id="example" type="button">Exemplo: Redenção → Gasômetro</button>
@@ -112,8 +117,10 @@ body:not(.navigating) .navui{display:none!important}
 
 <div class="mapbox" id="mapbox">
   <div id="maprot"><div id="map" role="application" aria-label="Mapa de Porto Alegre"></div></div>
+  <div class="navui fog" id="fog"></div>
   <div class="navui" id="navtopwrap"><div id="navtop"></div><div id="navlegend"></div></div>
   <div class="navui navside" id="navside">
+    <button class="rb" id="b-3d" type="button" aria-label="Alternar visão 3D" style="font-size:14px;font-weight:700">3D</button>
     <button class="rb" id="b-compass" type="button" aria-label="Alternar norte para cima">🧭</button>
     <button class="rb" id="b-search" type="button" aria-label="Mudar destino">🔍</button>
     <button class="rb" id="b-voice" type="button" aria-label="Ligar ou desligar a voz">🔊</button>
@@ -128,14 +135,15 @@ body:not(.navigating) .navui{display:none!important}
 <section class="card"><div class="legend" id="legend"></div></section>
 <section class="card" id="result" aria-live="polite" hidden></section>
 
-<p class="foot">Versão 4 · 21/12 · Dados: © colaboradores do OpenStreetMap. Rotas e atributos das vias vêm do servidor público de demonstração Valhalla (FOSSGIS), e a busca de endereços usa o Photon (dados do OpenStreetMap). O GPS do celular só funciona em página segura (https). O limite de 60 km/h para "rua normal" foi definido para este protótipo; confirme na resolução do Contran e na regra de Porto Alegre. Quando o limite não está no mapa, ele é presumido pelo tipo da rua. Trechos sem limite de velocidade no mapa aparecem como "incertos".</p>
+<p class="foot">Versão 5 · 22/12 · Dados: © colaboradores do OpenStreetMap. Rotas e atributos das vias vêm do servidor público de demonstração Valhalla (FOSSGIS), e a busca de endereços usa o Photon (dados do OpenStreetMap). O GPS do celular só funciona em página segura (https). O limite de 60 km/h para "rua normal" foi definido para este protótipo; confirme na resolução do Contran e na regra de Porto Alegre. Quando o limite não está no mapa, ele é presumido pelo tipo da rua. Trechos sem limite de velocidade no mapa aparecem como "incertos".</p>
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 (function(){
 const SERVER="https://valhalla1.openstreetmap.de";
-const MAX_KMH=60;
+let MAX_KMH=60;
+try{const s=+localStorage.getItem("poa_limit");if(s>=20&&s<=80)MAX_KMH=s}catch(e){}
 const AVOID=["fast","br","rs"];
 const AVG_KMH=25, MAX_DEVICE=32;
 const MY="Minha localização";
@@ -159,6 +167,9 @@ let curPts=null,curMans=[],curRoute=null,nav=null,lastPos=null,wake=null,toastT=
 const picks={a:null,b:null};
 const refs={};
 let markers=[];
+const REP_KEY="poa_reports",BLOCK=["Via proibida aqui","Trecho sem ciclovia perigoso"];
+let reports=[];try{reports=JSON.parse(localStorage.getItem(REP_KEY)||"[]")}catch(e){}
+function saveReports(){try{localStorage.setItem(REP_KEY,JSON.stringify(reports))}catch(e){}}
 
 /* ---------- mapa ---------- */
 const map=L.map("map",{zoomControl:true}).setView([-30.0346,-51.2177],14);
@@ -171,11 +182,21 @@ osm.on("tileerror",()=>{
   }
 });
 const layer=L.layerGroup().addTo(map);
+const repLayer=L.layerGroup().addTo(map);
+function drawReports(){
+  repLayer.clearLayers();
+  const bl=reports.filter(r=>BLOCK.includes(r.kind));
+  bl.forEach(r=>L.circleMarker([r.lat,r.lon],{radius:7,color:"#fff",weight:2,fillColor:"#D43D3C",fillOpacity:1}).bindTooltip(r.kind).addTo(repLayer));
+  const b=$("clear-reports");b.hidden=!reports.length;b.textContent="Limpar pontos reportados ("+reports.length+")";
+}
 
 const legendHTML=(small)=>Object.values(TYPES).map(t=>`<div><svg width="${small?24:30}" height="8"><line x1="0" y1="4" x2="${small?24:30}" y2="4" stroke="${t.color}" stroke-width="5" ${t.dash?`stroke-dasharray="${t.dash}"`:""}/></svg>${small?t.short:t.label}</div>`).join("");
+function buildLegends(){
 $("legend").innerHTML=legendHTML(false);
 $("navlegend").innerHTML='<button id="lg-t" type="button">Cores ▾</button><div id="lg-l" hidden>'+Object.entries(TYPES).filter(([k])=>k!=="fast").map(([k,t])=>`<div><svg width="24" height="8"><line x1="0" y1="4" x2="24" y2="4" stroke="${t.color}" stroke-width="5" ${t.dash?`stroke-dasharray="${t.dash}"`:""}/></svg>${t.short}</div>`).join("")+'</div>';
 $("lg-t").addEventListener("click",()=>{const l=$("lg-l");l.hidden=!l.hidden;$("lg-t").textContent=l.hidden?"Cores ▾":"Cores ▴"});
+}
+buildLegends();
 
 /* ---------- utilidades ---------- */
 function decode(str){let i=0,lat=0,lng=0,out=[];while(i<str.length){let b,s=0,r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5}while(b>=32);lat+=(r&1)?~(r>>1):(r>>1);s=0;r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5}while(b>=32);lng+=(r&1)?~(r>>1):(r>>1);out.push([lat/1e6,lng/1e6])}return out}
@@ -213,10 +234,10 @@ function classify(e){
   if(["tertiary","unclassified","residential","service_other"].includes(rc)){e.assumed=true;return"slow"}
   return"unknown";
 }
-async function computeRoute(){
+async function computeRoute(useReports){
   const locs=[{lat:state.a.lat,lon:state.a.lng},{lat:state.b.lat,lon:state.b.lng}];
   const use_roads=state.mode==="safe"?0.1:0.5;
-  const exclude=[];let edges=null,shape=null,tries=0,noAttrs=false;
+  const exclude=useReports?reports.filter(r=>BLOCK.includes(r.kind)).slice(-40).map(r=>({lat:r.lat,lon:r.lon})):[];let edges=null,shape=null,tries=0,noAttrs=false;
   while(tries<5){
     tries++;
     const body={locations:locs,costing:"bicycle",
@@ -267,18 +288,25 @@ function show(res){
   else{
     if(fastLeft)w.push("a rota ainda passa por rodovia (BR ou RS) ou por via acima de "+MAX_KMH+" km/h. Considere outro caminho ou outro meio.");
     if(unc.size)w.push("há trechos com regra incerta ("+[...unc].slice(0,6).join(", ")+"). Confira a sinalização e a regra de Porto Alegre.");
+    if(res.ignoredReports)w.push("não consegui evitar os pontos que você reportou, então eles foram ignorados nesta rota.");
     if(assumedKm>0)w.push("em "+fmtKm(assumedKm)+" o limite de velocidade não está no mapa e foi presumido pelo tipo da rua.");
   }
   const warn=w.length?`<div class="warnbox"><strong>Atenção:</strong> ${w.join(" ")}</div>`:`<div class="warnbox">Todos os trechos estão dentro dos critérios do protótipo (até ${MAX_KMH} km/h, sem rodovia BR ou RS). A cidade ainda pode ter restrições locais.</div>`;
+  const night=(new Date().getHours()>=18||new Date().getHours()<5)?'<div class="sub" style="margin-top:8px">🌙 Está escuro: use farol, lanterna e refletores.</div>':"";
   $("result").hidden=false;
-  $("result").innerHTML=`<div><span class="big">${fmtMin(mins)}</span> <span class="sub">· ${fmtKm(total)}</span></div><div class="sub">Tempo estimado com média de ${AVG_KMH} km/h (máximo do equipamento: ${MAX_DEVICE} km/h).</div><div class="chips">${chips}</div>${warn}<button class="btn go" id="start-nav" type="button" style="margin-top:12px;width:100%">Iniciar navegação com GPS</button>`;
+  $("result").innerHTML=`<div><span class="big">${fmtMin(mins)}</span> <span class="sub">· ${fmtKm(total)}</span></div><div class="sub">Tempo estimado com média de ${AVG_KMH} km/h (máximo do equipamento: ${MAX_DEVICE} km/h).</div><div class="chips">${chips}</div>${warn}${night}<button class="btn go" id="start-nav" type="button" style="margin-top:12px;width:100%">Iniciar navegação com GPS</button>`;
   $("status").textContent="Rota pronta. Toque em Iniciar navegação com GPS.";
   if(nav)renderNav();
 }
 async function go(){
   if(!state.a||!state.b)return;
   $("status").textContent="Calculando rota...";
-  try{show(await computeRoute())}
+  try{
+    let res;
+    try{res=await computeRoute(true)}
+    catch(e1){if(!reports.length)throw e1;res=await computeRoute(false);res.ignoredReports=true}
+    show(res);
+  }
   catch(err){
     if(nav)nav.rerouting=false;
     $("status").innerHTML='<span class="err">Não foi possível calcular a rota ('+err.message+'). O servidor público de demonstração pode estar fora do ar ou bloqueado na sua rede.</span>';
@@ -426,7 +454,7 @@ function speak(t){
 function applyRotation(){
   if(!nav)return;
   const el=$("maprot"),b=nav.northUp?0:(nav.acc||0);
-  el.style.transform=`rotate(${-b}deg)`;
+  el.style.transform=`perspective(1800px) rotateX(${nav.tilt?50:0}deg) rotate(${-b}deg)`;
   el.style.setProperty("--bd",b+"deg");
   el.style.setProperty("--nb",nav.bearing+"deg");
 }
@@ -500,9 +528,10 @@ function startNav(){
   if(!navigator.geolocation||!window.isSecureContext){
     $("status").innerHTML='<span class="err">O GPS só funciona em página segura (https) e em navegador com localização.</span>';return;
   }
-  nav={follow:true,first:true,northUp:false,voice:true,marker:null,circle:null,id:null,bearing:0,prev:null,said:new Set(),offSince:null,rerouting:false,spoke:false,arrived:false};
+  nav={follow:true,first:true,northUp:false,tilt:true,voice:true,marker:null,circle:null,id:null,bearing:0,prev:null,said:new Set(),offSince:null,rerouting:false,spoke:false,arrived:false};
   document.body.classList.add("navigating");
   document.body.classList.remove("northup");
+  document.body.classList.add("tilt3d");
   $("b-voice").textContent="🔊";
   setTimeout(()=>{map.invalidateSize();if(curRoute){const p=curRoute.pts[0];map.setView(p,17)}},60);
   renderNav();
@@ -517,7 +546,7 @@ function stopNav(){
   try{speechSynthesis.cancel()}catch(e){}
   nav=null;lastPos=null;
   try{if(wake){wake.release();wake=null}}catch(e){}
-  document.body.classList.remove("navigating","northup");
+  document.body.classList.remove("navigating","northup","tilt3d");
   const el=$("maprot");el.style.transform="";el.style.setProperty("--bd","0deg");
   $("sheet").hidden=true;
   setTimeout(()=>{
@@ -538,7 +567,9 @@ function openReport(){
 $("sheet").addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   $("sheet").hidden=true;
-  if(b.dataset.r)toast("Reporte salvo neste aparelho: "+b.dataset.r+" (protótipo: não é enviado)");
+  const k=b.dataset.r;if(!k)return;
+  if(lastPos){reports.push({lat:lastPos[0],lon:lastPos[1],kind:k,t:Date.now()});saveReports();drawReports()}
+  toast(BLOCK.includes(k)?"Salvo neste aparelho. Vou evitar este ponto nas próximas rotas.":"Salvo neste aparelho: "+k+" (não é enviado a ninguém)");
 });
 
 /* ---------- eventos ---------- */
@@ -546,6 +577,12 @@ $("result").addEventListener("click",e=>{if(e.target.id==="start-nav")startNav()
 $("navtopwrap").addEventListener("click",e=>{if(e.target.id==="reroute"){if(nav&&!nav.rerouting){nav.rerouting=true;reroute()}}});
 $("navbottom").addEventListener("click",e=>{if(e.target.id==="b-exit")stopNav()});
 $("recenter").addEventListener("click",()=>{if(!nav)return;nav.follow=true;if(lastPos)map.setView(lastPos,Math.max(map.getZoom(),17));renderNav()});
+$("b-3d").addEventListener("click",()=>{
+  if(!nav)return;
+  nav.tilt=!nav.tilt;
+  document.body.classList.toggle("tilt3d",nav.tilt);
+  applyRotation();
+});
 $("b-compass").addEventListener("click",()=>{
   if(!nav)return;
   nav.northUp=!nav.northUp;
@@ -555,6 +592,18 @@ $("b-compass").addEventListener("click",()=>{
 $("b-search").addEventListener("click",()=>{stopNav();$("addr-b").focus();window.scrollTo({top:0,behavior:"smooth"})});
 $("b-voice").addEventListener("click",()=>{if(!nav)return;nav.voice=!nav.voice;if(!nav.voice){try{speechSynthesis.cancel()}catch(e){}}renderNav()});
 $("b-report").addEventListener("click",openReport);
+$("clear-reports").addEventListener("click",()=>{reports=[];saveReports();drawReports();toast("Pontos reportados apagados.")});
+$("limit").value=MAX_KMH;
+$("limit").addEventListener("change",e=>{
+  let v=Math.round(+e.target.value);if(!(v>=20))v=20;if(v>80)v=80;
+  e.target.value=v;MAX_KMH=v;
+  try{localStorage.setItem("poa_limit",String(v))}catch(err){}
+  TYPES.slow.label="Rua normal até "+v+" km/h";TYPES.slow.short="Rua até "+v+" km/h";TYPES.fast.label="Via acima de "+v+" km/h";
+  buildLegends();go();
+});
+window.addEventListener("offline",()=>{if(nav)toast("Sem internet: seguindo com a rota já calculada.")});
+window.addEventListener("online",()=>{if(nav)toast("Internet voltou.")});
+drawReports();
 map.on("dragstart",()=>{if(nav&&nav.follow){nav.follow=false;renderNav()}});
 map.on("click",e=>setPoint(e.latlng));
 $("clear").addEventListener("click",()=>{clearAll();$("addr-b").value="";picks.b=null;initOrigin()});
